@@ -1,0 +1,151 @@
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: ./dockerfiles/api.Dockerfile
+    container_name: semantic-api
+    env_file:
+      - ./env.example
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - qdrant
+      - rabbitmq
+    networks:
+      - semantic-net
+
+  worker:
+    build:
+      context: .
+      dockerfile: ./dockerfiles/worker.Dockerfile
+    container_name: semantic-worker
+    env_file:
+      - ./env.example
+    depends_on:
+      - postgres
+      - qdrant
+      - rabbitmq
+    networks:
+      - semantic-net
+
+  streamlit:
+    build:
+      context: .
+      dockerfile: ./dockerfiles/ui.Dockerfile
+    container_name: semantic-ui
+    env_file:
+      - ./env.example
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    networks:
+      - semantic-net
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: semantic-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-semantic}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - semantic-net
+
+  qdrant:
+    image: qdrant/qdrant:v1.7.4
+    container_name: semantic-qdrant
+    volumes:
+      - qdrant_data:/qdrant/storage
+    ports:
+      - "6333:6333"
+    networks:
+      - semantic-net
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: semantic-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - semantic-net
+
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    container_name: semantic-prometheus
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+    networks:
+      - semantic-net
+
+  grafana:
+    image: grafana/grafana:10.2.3
+    container_name: semantic-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - semantic-net
+
+  airflow:
+    image: apache/airflow:2.9.3-python3.11
+    container_name: semantic-airflow
+    depends_on:
+      - postgres
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://postgres:postgres@postgres:5432/semantic
+      AIRFLOW_CONN_ADS_POSTGRES: postgresql+psycopg2://postgres:postgres@postgres:5432/semantic
+      AIRFLOW__WEBSERVER__RBAC: "True"
+      AIRFLOW__CORE__FERNET_KEY: L3loXAtfoN8AoynMZsJq8VtrtrufhirXsD6bvBd6K7c=
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+      _AIRFLOW_WWW_USER_FIRSTNAME: admin
+      _AIRFLOW_WWW_USER_LASTNAME: admin
+      _AIRFLOW_WWW_USER_EMAIL: admin@example.com
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/logs:/opt/airflow/logs
+      - ./airflow/plugins:/opt/airflow/plugins
+    ports:
+      - "8080:8080"
+    command: >
+      bash -c "
+      airflow db migrate &&
+      airflow users create --username $${_AIRFLOW_WWW_USER_USERNAME} --password $${_AIRFLOW_WWW_USER_PASSWORD} --firstname $${_AIRFLOW_WWW_USER_FIRSTNAME} --lastname $${_AIRFLOW_WWW_USER_LASTNAME} --role Admin --email $${_AIRFLOW_WWW_USER_EMAIL} || true &&
+      airflow scheduler &
+      airflow webserver"
+    networks:
+      - semantic-net
+
+networks:
+  semantic-net:
+    driver: bridge
+
+volumes:
+  pgdata:
+  qdrant_data:
+  grafana_data:
