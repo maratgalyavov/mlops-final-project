@@ -11,25 +11,25 @@
 
 ```mermaid
 graph TD
-    User[User / Client] -->|Search & View| UI[Streamlit UI]
-    UI -->|Query / Create Ad| API[Search Service (FastAPI)]
-    
-    subgraph Data_Async_Flow
-        API -->|Publish New Ad| MQ[RabbitMQ]
-        MQ -->|Consume| Worker[Indexer Worker]
-        Worker -->|Embed Text| Model[Sentence Transformer]
+    User[User/Client] -->|Search & View| Ui[Streamlit UI]
+    Ui -->|Query/Create Ad| Api["Search Service (FastAPI)"]
+
+    subgraph dataAsyncFlow [Data & Async Flow]
+        Api -->|Publish New Ad| Mq[RabbitMQ]
+        Mq -->|Consume| Worker[Indexer Worker]
+        Worker -->|Embed Text| Model["Sentence Transformer"]
         Worker -->|Save Vectors| Qdrant[Qdrant Vector DB]
-        Worker -->|Save Metadata| PG[PostgreSQL]
+        Worker -->|Save Metadata| Pg[PostgreSQL]
     end
-    
-    subgraph Sync_Search
-        API -->|Embed Query| Model
-        API -->|Search Vectors| Qdrant
-        API -->|Fetch Details| PG
+
+    subgraph syncSearch [Sync Search]
+        Api -->|Embed Query| Model
+        Api -->|Search Vectors| Qdrant
+        Api -->|Fetch Details| Pg
     end
-    
-    subgraph Observability
-        Prometheus -->|Scrape Metrics| API
+
+    subgraph observability [Observability]
+        Prometheus -->|Scrape Metrics| Api
         Grafana -->|Visualize| Prometheus
     end
 ```
